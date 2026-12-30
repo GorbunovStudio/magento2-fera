@@ -17,7 +17,7 @@ use Throwable;
 
 class EnqueueFulfillmentExports
 {
-    private const BATCH_SIZE = 100;
+    private const BATCH_SIZE = 25;
 
     public function __construct(
         private StoreManagerInterface $storeManager,
@@ -33,18 +33,22 @@ class EnqueueFulfillmentExports
     public function execute(): void
     {
         try {
-            $processedCount = 0;
-
+            $connection = $this->fulfillmentResource->getConnection();
+            $conditions = [];
             foreach ($this->storeManager->getStores(false) as $store) {
                 $storeId = (int)$store->getId();
-
                 if (!$this->helper->isEnabled($storeId)) {
                     continue;
                 }
-
                 $delayDays = $this->helper->getFulfillmentExportDelayDays($storeId);
-                $processedCount += $this->processStoreOrders($storeId, $delayDays);
+                $condition = $connection->quoteInto('main_table.store_id = ?', $storeId);
+                if ($delayDays > 0) {
+                    $threshold = $this->dateTime->gmtDate('Y-m-d H:i:s', strtotime("-{$delayDays} days"));
+                    $condition .= $connection->quoteInto(' AND main_table.completed_at <= ?', $threshold);
+                }
+                $conditions[] = '(' . $condition . ')';
             }
+            $processedCount = $conditions ? $this->processOrders($conditions) : 0;
 
             if ($processedCount > 0) {
                 $this->logger->debug("Enqueued {$processedCount} fulfillment export(s)");
@@ -60,22 +64,19 @@ class EnqueueFulfillmentExports
         }
     }
 
-    private function processStoreOrders(int $storeId, int $delayDays): int
+    /**
+     * @param string[] $conditions Eligibility of each enabled store
+     */
+    private function processOrders(array $conditions): int
     {
         $collection = $this->collectionFactory->create();
-        $collection->addFieldToFilter(FeraOrderFulfillmentInterface::STORE_ID, $storeId)
-            ->addFieldToFilter(FeraOrderFulfillmentInterface::COMPLETED_AT, ['notnull' => true])
+        $collection->addFieldToFilter(FeraOrderFulfillmentInterface::COMPLETED_AT, ['notnull' => true])
             ->addFieldToFilter(FeraOrderFulfillmentInterface::EXPORTED_AT, ['null' => true])
             ->addFieldToFilter(FeraOrderFulfillmentInterface::ENQUEUED_AT, ['null' => true])
+            ->setOrder('main_table.completed_at', 'ASC')
+            ->setOrder('main_table.id', 'ASC')
             ->setPageSize(self::BATCH_SIZE);
-
-        if ($delayDays > 0) {
-            $thresholdDate = $this->dateTime->gmtDate('Y-m-d H:i:s', strtotime("-{$delayDays} days"));
-            $collection->addFieldToFilter(
-                FeraOrderFulfillmentInterface::COMPLETED_AT,
-                ['lteq' => $thresholdDate]
-            );
-        }
+        $collection->getSelect()->where(implode(' OR ', $conditions));
 
         $connection = $this->fulfillmentResource->getConnection();
         $tableName = $this->fulfillmentResource->getMainTable();

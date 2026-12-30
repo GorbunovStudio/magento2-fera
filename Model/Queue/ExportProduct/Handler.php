@@ -10,7 +10,6 @@ use Fera\Ai\Services\ProductExporter;
 use Fera\Ai\Services\StoreGroupService;
 use InvalidArgumentException;
 use Magento\Catalog\Api\ProductRepositoryInterface;
-use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\ObjectManager\ResetAfterRequestInterface;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
@@ -22,22 +21,15 @@ class Handler
         private ProductExporter $productExporter,
         private FeraHelper $helper,
         private LoggerInterface $logger,
-        private StoreGroupService $storeGroupService,
-        private ResourceConnection $resourceConnection
+        private StoreGroupService $storeGroupService
     ) {
     }
 
     public function process(MessageInterface $message): void
     {
-        $connection = $this->resourceConnection->getConnection();
-        $connection->beginTransaction();
-
         try {
             $this->processMessage($message);
-            $connection->commit();
         } catch (\Throwable $exception) {
-            $connection->rollBack();
-            
             $this->logger->error(
                 $exception->getMessage(),
                 ['exception' => $exception, 'trace' => $exception->getTrace()]

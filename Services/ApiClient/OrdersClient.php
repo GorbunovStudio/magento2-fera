@@ -6,6 +6,7 @@ namespace Fera\Ai\Services\ApiClient;
 
 use Fera\Ai\Api\ApiClient\OrdersClientInterface;
 use Fera\Ai\Exception\FeraApiException;
+use Fera\Ai\Exception\HttpRequestException;
 use Fera\Ai\Services\ApiClient;
 
 /**
@@ -23,7 +24,15 @@ class OrdersClient implements OrdersClientInterface
 
     public function create(array $order, ?int $storeId = null): string
     {
-        $response = $this->apiClient->post(static::BASE_ENDPOINT, $order, $storeId);
+        try {
+            $response = $this->apiClient->post(static::BASE_ENDPOINT, $order, $storeId);
+        } catch (HttpRequestException $exception) {
+            $existingId = $this->existingOrderId($exception);
+            if ($existingId !== null) {
+                return $existingId;
+            }
+            throw $exception;
+        }
 
         $feraId = $response['id'] ?? null;
         if (!is_string($feraId) || $feraId === '') {
@@ -35,6 +44,36 @@ class OrdersClient implements OrdersClientInterface
         }
 
         return $feraId;
+    }
+
+    private function existingOrderId(HttpRequestException $exception): ?string
+    {
+        if ($exception->getStatusCode() !== 422) {
+            return null;
+        }
+        $data = $exception->getResponseData() ?? [];
+        $message = $data['message'] ?? null;
+        $errors = $data['errors'] ?? null;
+        $externalErrors = is_array($errors) ? ($errors['external_id'] ?? []) : [];
+        $externalErrors = is_array($externalErrors) ? $externalErrors : [$externalErrors];
+        $recognized = is_string($message)
+            && stripos($message, 'External ID already exists with another order') !== false;
+        foreach ($externalErrors as $error) {
+            if (is_string($error) && stripos($error, 'already exists with another order') !== false) {
+                $recognized = true;
+            }
+        }
+        if (!$recognized) {
+            return null;
+        }
+        $body = $exception->getResponseBody() ?? '';
+        preg_match_all('/(?<![a-z0-9_-])ford_[a-z0-9]+(?![a-z0-9_-])/i', $body, $matches);
+        $ids = array_unique($matches[0]);
+        if (count($ids) !== 1) {
+            return null;
+        }
+        $id = reset($ids);
+        return strlen($id) <= 64 ? $id : null;
     }
 
     public function update(string $feraId, array $order, int $storeId): array

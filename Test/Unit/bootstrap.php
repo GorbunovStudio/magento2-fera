@@ -21,6 +21,9 @@ if (!class_exists('Fera\\Ai\\Test\\Unit\\StandaloneFactory')) {
 }
 
 foreach ([
+    'Fera\\Ai\\Model\\FeraOrderFulfillmentFactory',
+    'Fera\\Ai\\Model\\ResourceModel\\FeraOrderFulfillment\\CollectionFactory',
+    'Magento\\Framework\\DataObjectFactory',
     'Fera\\Ai\\Model\\ReviewSnapshotFactory',
     'Fera\\Ai\\Model\\ResourceModel\\ReviewSnapshot\\CollectionFactory',
     'Fera\\Ai\\Api\\Data\\Queue\\NotifyNegativeReview\\MessageInterfaceFactory',

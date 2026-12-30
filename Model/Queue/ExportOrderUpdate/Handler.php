@@ -7,7 +7,6 @@ namespace Fera\Ai\Model\Queue\ExportOrderUpdate;
 use Fera\Ai\Helper\Data as FeraHelper;
 use Fera\Ai\Model\OrderExportManager;
 use Fera\Ai\Services\OrderUpdater;
-use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\ObjectManager\ResetAfterRequestInterface;
 use Magento\Sales\Api\OrderRepositoryInterface;
 use Psr\Log\LoggerInterface;
@@ -20,22 +19,15 @@ class Handler
         private FeraHelper $helper,
         private LoggerInterface $logger,
         private OrderExportManager $orderExportManager,
-        private OrderUpdater $orderUpdater,
-        private ResourceConnection $resourceConnection
+        private OrderUpdater $orderUpdater
     ) {
     }
 
     public function process(int $orderId): void
     {
-        $connection = $this->resourceConnection->getConnection();
-        $connection->beginTransaction();
-
         try {
             $this->processOrderUpdate($orderId);
-            $connection->commit();
         } catch (\Throwable $exception) {
-            $connection->rollBack();
-            
             $this->logger->error(
                 'Unable to process the queue message: ' . $exception->getMessage(),
                 ['exception' => $exception, 'trace' => $exception->getTrace()]

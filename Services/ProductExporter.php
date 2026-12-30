@@ -108,12 +108,14 @@ class ProductExporter implements ResetAfterRequestInterface
 
             $resultFeraId = $this->sendProductData($productData, $feraId, $storeId);
 
-            if ($feraId && $feraId !== $resultFeraId) {
-                $this->productExportManager->deleteMapping($externalId, $storeId);
-            }
-
             if ($feraId !== $resultFeraId) {
-                $this->productExportManager->saveSuccessfulExport($product, $resultFeraId, $storeId);
+                // Save the new product's mapping before the status request, so that a replay updates it.
+                if ($feraId) {
+                    $this->productExportManager->updateFeraId($externalId, $resultFeraId, $storeId);
+                } else {
+                    $this->productExportManager->saveSuccessfulExport($product, $resultFeraId, $storeId);
+                }
+                $this->productsClient->update($resultFeraId, $productData, $storeId);
             }
         }
     }
@@ -310,6 +312,8 @@ class ProductExporter implements ResetAfterRequestInterface
             }
         }
 
+        // Without a status the client sends only the create request.
+        unset($data['status']);
         $createdId = $this->productsClient->create($data, $storeId);
         $this->helper->debug('Successfully created product ' . $data['external_id'] . ' in Fera API');
         return $createdId;

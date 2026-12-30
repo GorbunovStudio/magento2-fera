@@ -33,6 +33,25 @@ All data synchronization with Fera.ai is handled in the background by Magento's 
 
 This ensures that data synchronization is reliable and does not slow down the customer experience or admin operations.
 
+### Scheduled Fulfillment Export
+
+Every ten minutes a cron job queues at most 25 completed orders, in total for all enabled stores. An order becomes eligible after its store's "Fulfillment export delay" and the earliest completed orders go first. The rest are queued by later runs.
+
+### Replayed Exports
+
+The export handlers send requests to Fera with no database transaction open, and each confirmed step stays saved when a later one fails:
+
+1. The order is created and its Fera ID is saved. A replayed order export with a saved ID does not create the order again.
+2. The fulfillment is sent, and the order is marked as exported only after Fera accepts it.
+
+If Fera rejects order creation with HTTP 422 "External ID already exists with another order", the export takes the order ID from the response and continues. It does so only when the response contains exactly one `ford_` ID; the exact shape of this response body has not been confirmed. Any other HTTP 422 fails.
+
+A new product is created without a status, its Fera ID is saved, and then the full product data with the status is sent. A replay updates the saved product.
+
+These checkpoints do not guarantee exactly-once delivery. If Fera accepts a request and the answer is lost, the replay sends it again. For a product creation this can result in a second product in Fera or in HTTP 422 for the repeated external ID.
+
+The module does not retry failed exports itself. The exception chain keeps the HTTP status, the response and the transport exception, so that the application can decide what to retry.
+
 ### Webhooks
 
 This module exposes a webhook endpoint used by Fera.ai to notify Magento about new reviews:

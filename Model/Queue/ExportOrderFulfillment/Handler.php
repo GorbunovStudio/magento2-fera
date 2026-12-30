@@ -41,14 +41,10 @@ class Handler
     public function process(int $orderId): void
     {
         $connection = $this->resourceConnection->getConnection();
-        $connection->beginTransaction();
 
         try {
             $this->processFulfillment($orderId, $connection);
-            $connection->commit();
         } catch (Throwable $exception) {
-            $connection->rollBack();
-            
             $this->logger->error(
                 $exception->getMessage(),
                 ['exception' => $exception, 'trace' => $exception->getTrace()]
@@ -78,14 +74,17 @@ class Handler
             return;
         }
 
+        $fulfillment = $this->fulfillmentFactory->create();
+        $this->fulfillmentResource->load($fulfillment, $orderId, FeraOrderFulfillmentInterface::ORDER_ID);
+        if ($fulfillment->getExportedAt()) {
+            return;
+        }
+
         if ($order->getState() !== Order::STATE_COMPLETE) {
             throw new UnexpectedValueException(
                 "Order {$orderId} is not complete. Current state: {$order->getState()}"
             );
         }
-
-        $fulfillment = $this->fulfillmentFactory->create();
-        $this->fulfillmentResource->load($fulfillment, $orderId, FeraOrderFulfillmentInterface::ORDER_ID);
 
         $completedAt = $fulfillment->getCompletedAt();
         if ($completedAt === null || $completedAt === '') {
@@ -108,8 +107,8 @@ class Handler
             'external_id' => $orderId,
         ];
 
-        $this->markAsExported($orderId, $connection);
         $this->updateOrderStatus($orderData, $storeId, $feraId);
+        $this->markAsExported($orderId, $connection);
     }
 
     /**
