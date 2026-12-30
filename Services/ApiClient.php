@@ -14,6 +14,12 @@ use Magento\Framework\Serialize\Serializer\Json;
 
 class ApiClient
 {
+    /**
+     * Longer than the 125 seconds after which Cloudflare, in front of Fera, answers with HTTP 524,
+     * so that only a connection that stays silent ends as a client timeout.
+     */
+    private const REQUEST_TIMEOUT_SECONDS = 150;
+
     private ClientFactory $clientFactory;
     private FeraHelper $helper;
     private Json $json;
@@ -81,6 +87,7 @@ class ApiClient
     {
         $client = $this->clientFactory->create(['config' => [
             'base_uri' => $this->helper->getApiUrl($storeId),
+            'timeout' => self::REQUEST_TIMEOUT_SECONDS,
             'headers' => [
                 'Content-Type' => 'application/json',
                 'SECRET-KEY' => $this->helper->getSecretKey($storeId),

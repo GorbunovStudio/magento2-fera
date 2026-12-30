@@ -99,6 +99,13 @@ After a successful create response, a product export SHALL save its returned Fer
 - **WHEN** a product export has an existing usable mapping
 - **THEN** the export uses the existing update flow and does not create a duplicate
 
+### Requirement: Fera requests are bounded in time
+Every Fera request SHALL time out after 150 seconds, which is longer than the proxy's own response timeout.
+
+#### Scenario: Connection stalls after sending
+- **WHEN** Fera sends no response and the connection stays open
+- **THEN** the request fails with a transport timeout
+
 ### Requirement: Delivery failures preserve machine-readable causes
 Failed exports SHALL retain HTTP status, available response data, and the originating transport exception through their exception chain. The package SHALL NOT decide queue retry eligibility or depend on the consuming application's queue retry module.
 

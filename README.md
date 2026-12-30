@@ -50,6 +50,8 @@ A new product is created without a status, its Fera ID is saved, and then the fu
 
 These checkpoints do not guarantee exactly-once delivery. If Fera accepts a request and the answer is lost, the replay sends it again. For a product creation this can result in a second product in Fera or in HTTP 422 for the repeated external ID.
 
+A request to Fera times out after 150 seconds.
+
 The module does not retry failed exports itself. The exception chain keeps the HTTP status, the response and the transport exception, so that the application can decide what to retry.
 
 ### Webhooks

@@ -64,6 +64,10 @@ This reuses optional input and update methods as designed (rung 2), with a small
 
 Keep original Guzzle causes intact, including a no-response `RequestException` under a null-status `HttpRequestException` after a dropped request. They already expose `Retry-After` when a response exists, so do not add a header container, retry settings, or a queue-specific exception to the package. The companion main-repository classifier can read the original response header even though the response body stream has already been consumed.
 
+### Bound every Fera request
+
+Without a timeout a connection that stalls silently holds the consumer indefinitely and never becomes the timeout that the companion adapter retries. `ApiClient` sets a 150-second request timeout. It exceeds Cloudflare's default 125-second [proxy read timeout](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/), so a slow request still ends as HTTP 524, which stays terminal.
+
 ## Risks / Trade-offs
 
 - **Remote success followed by a lost response or local persistence failure** → There is no distributed transaction. Mid-request connection drops/timeouts are retried by the companion adapter, like 500/502/503, in all four exports. Known order external-ID conflicts recover through the specified 422 path; HTTP 524 stays terminal.
