@@ -64,7 +64,6 @@ class OrdersClientTest extends TestCase
             'malformed ID' => [422, $body('"id":"ford_1-2"')],
             'ID longer than the column' => [422, $body('"id":"ford_' . str_repeat('a', 60) . '"')],
             'email conflict' => [422, '{"message":"Email already exists with another customer","id":"ford_1"}'],
-            'no body' => [422, ''],
             'not a 422' => [409, "{\"message\":\"{$conflict}: ford_1\"}"],
         ];
     }

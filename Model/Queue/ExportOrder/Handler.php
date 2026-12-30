@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Fera\Ai\Model\Queue\ExportOrder;
 
 use Fera\Ai\Helper\Data as FeraHelper;
+use Fera\Ai\Model\OrderExportManager;
 use Fera\Ai\Services\OrderExporter;
 use Magento\Framework\ObjectManager\ResetAfterRequestInterface;
 use Magento\Sales\Api\OrderRepositoryInterface;
@@ -17,7 +18,8 @@ class Handler
         private OrderRepositoryInterface $orderRepository,
         private OrderExporter $orderExporter,
         private FeraHelper $helper,
-        private LoggerInterface $logger
+        private LoggerInterface $logger,
+        private OrderExportManager $orderExportManager
     ) {
     }
 
@@ -52,6 +54,10 @@ class Handler
         $storeId = (int) $order->getStoreId();
 
         if (!$this->helper->isEnabled($storeId)) {
+            return;
+        }
+
+        if ($this->orderExportManager->isExported((int)$order->getEntityId())) {
             return;
         }
 

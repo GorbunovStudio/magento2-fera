@@ -49,11 +49,6 @@ class OrderExporter implements ResetAfterRequestInterface
             throw new RuntimeException('Order entity ID is not numeric: ' . get_debug_type($orderId));
         }
 
-        $existingId = $this->orderExportManager->getFeraId((int)$orderId);
-        if ($existingId) {
-            return $existingId;
-        }
-
         $orderData = $this->orderDataBuilder->buildOrderData($order, $tags, $exportFulfillmentDate);
         if (empty($orderData['line_items'])) {
             $this->helper->debug('No line items to export for order ' . $order->getEntityId() . ', skipping export');

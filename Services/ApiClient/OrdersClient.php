@@ -55,10 +55,9 @@ class OrdersClient implements OrdersClientInterface
         $message = $data['message'] ?? null;
         $errors = $data['errors'] ?? null;
         $externalErrors = is_array($errors) ? ($errors['external_id'] ?? []) : [];
-        $externalErrors = is_array($externalErrors) ? $externalErrors : [$externalErrors];
         $recognized = is_string($message)
             && stripos($message, 'External ID already exists with another order') !== false;
-        foreach ($externalErrors as $error) {
+        foreach ((array)$externalErrors as $error) {
             if (is_string($error) && stripos($error, 'already exists with another order') !== false) {
                 $recognized = true;
             }

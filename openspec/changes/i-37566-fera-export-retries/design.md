@@ -30,7 +30,7 @@ Remove the handler-wide transactions from `ExportOrder`, `ExportOrderFulfillment
 
 The existing resource-model save or single-row update commits each isolated checkpoint. If a coherent local operation needs multiple DB writes, wrap only those writes at the top-level handler, completing that scope before a remote request. No explicit transaction is needed around a single isolated update. The cron's local marker/publication transaction is unaffected because it makes no Fera call.
 
-Make saved order mappings authoritative at `OrderExporter::pushOrder()`: return the mapped ID before building or sending another create payload. Remove the `ExportOrder` handler's already-exported exception so a completed create becomes a successful no-op.
+The `ExportOrder` handler returns when the order is already exported, so a completed create becomes a successful no-op instead of an error. The other callers of `OrderExporter::pushOrder()`, the fulfillment handler and the two console commands, already skip mapped orders, so the exporter needs no guard of its own.
 
 For fulfillment, load and honor the existing fulfillment `exported_at` checkpoint. Preserve the current complete-state/completion-time validation for work still needing export. Obtain or create the Fera order mapping, which must now commit before proceeding. Send `fulfill`, then set fulfillment `exported_at` on success only. A failed fulfillment must leave the order mapping intact and its own exported timestamp unset.
 

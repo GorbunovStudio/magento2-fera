@@ -56,6 +56,7 @@ use Magento\Store\Model\Store;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\LoggerInterface;
+use ReflectionMethod;
 use RuntimeException;
 use Throwable;
 use UnexpectedValueException;
@@ -63,6 +64,7 @@ use UnexpectedValueException;
 /**
  * Runs the four export handlers with the real exporters and API clients. Only the HTTP transport and the local
  * storage are replaced, so every request a delivery makes is recorded together with the open transaction count.
+ * Handlers are built by constructor types, so one that asks for a database connection gets the counting one.
  */
 class ExportDeliveryTest extends TestCase
 {
@@ -74,6 +76,9 @@ class ExportDeliveryTest extends TestCase
 
     /** @var array<int,array{string,array<mixed>}> Sent requests: "METHOD path" and JSON body */
     private array $requests = [];
+
+    /** @var int[] Open transaction count at each request of the test */
+    private array $transactionLevels = [];
 
     private int $transactionLevel = 0;
 
@@ -89,6 +94,11 @@ class ExportDeliveryTest extends TestCase
 
     /** @var array<mixed> */
     private array $lineItems = [['product_id' => self::PRODUCT_ID]];
+
+    protected function assertPostConditions(): void
+    {
+        self::assertSame([], array_filter($this->transactionLevels), 'A transaction was open during a Fera request.');
+    }
 
     public function testOrderExportIsSentOnce(): void
     {
@@ -181,7 +191,7 @@ class ExportDeliveryTest extends TestCase
         self::assertNull($this->fulfillmentExportedAt);
     }
 
-    public function testOrderUpdateAndCustomerSynchronizationRunOutsideTransactions(): void
+    public function testOrderUpdateSynchronizesTheCustomer(): void
     {
         $this->orderMappings = [self::ORDER_ID => 'ford_1'];
         $this->replies = [
@@ -279,12 +289,11 @@ class ExportDeliveryTest extends TestCase
 
     private function exportOrder(): void
     {
-        (new ExportOrderHandler(
+        $this->createHandler(ExportOrderHandler::class, [
             $this->createOrderRepository(),
             $this->createOrderExporter(),
-            $this->createHelper(),
-            $this->createStub(LoggerInterface::class)
-        ))->process(self::ORDER_ID);
+            $this->createOrderExportManager(),
+        ])->process(self::ORDER_ID);
     }
 
     private function exportFulfillment(): void
@@ -295,27 +304,17 @@ class ExportDeliveryTest extends TestCase
         $factory = $this->createStub(FeraOrderFulfillmentFactory::class);
         $factory->method('create')->willReturn($fulfillment);
 
-        $connection = $this->createConnection();
-        $connection->method('update')->willReturnCallback(function (mixed $table, array $bind): int {
-            $this->fulfillmentExportedAt = $bind['exported_at'];
-            return 1;
-        });
-        $resource = $this->createStub(FulfillmentResource::class);
         $dateTime = $this->createStub(DateTime::class);
         $dateTime->method('gmtDate')->willReturn('2026-01-02 10:00:00');
 
-        (new ExportFulfillmentHandler(
+        $this->createHandler(ExportFulfillmentHandler::class, [
             $this->createOrderRepository(),
-            $this->createHelper(),
-            $this->createStub(LoggerInterface::class),
             $this->createOrderExportManager(),
             $this->createOrderExporter(),
             new OrdersClient($this->createApiClient()),
-            $this->createResourceConnection($connection),
-            $resource,
             $factory,
-            $dateTime
-        ))->process(self::ORDER_ID);
+            $dateTime,
+        ])->process(self::ORDER_ID);
     }
 
     private function exportOrderUpdate(): void
@@ -327,10 +326,8 @@ class ExportDeliveryTest extends TestCase
         ]);
         $apiClient = $this->createApiClient();
 
-        (new ExportOrderUpdateHandler(
+        $this->createHandler(ExportOrderUpdateHandler::class, [
             $this->createOrderRepository(),
-            $this->createHelper(),
-            $this->createStub(LoggerInterface::class),
             $this->createOrderExportManager(),
             new OrderUpdater(
                 $this->createHelper(),
@@ -339,8 +336,8 @@ class ExportDeliveryTest extends TestCase
                 $builder,
                 new OrdersClient($apiClient),
                 new CustomersClient($apiClient)
-            )
-        ))->process(self::ORDER_ID);
+            ),
+        ])->process(self::ORDER_ID);
     }
 
     private function exportProduct(): void
@@ -374,7 +371,7 @@ class ExportDeliveryTest extends TestCase
         $message->method('getStoreId')->willReturn(1);
         $helper = $this->createHelper();
 
-        (new ExportProductHandler(
+        $this->createHandler(ExportProductHandler::class, [
             $repository,
             new ProductExporter(
                 $helper,
@@ -390,10 +387,37 @@ class ExportDeliveryTest extends TestCase
                 $this->createStub(IsSourceItemManagementAllowedForProductTypeInterface::class),
                 $this->createStub(Emulation::class)
             ),
-            $helper,
+            $storeGroupService,
+        ])->process($message);
+    }
+
+    /**
+     * @param object[] $collaborators
+     */
+    private function createHandler(string $class, array $collaborators): object
+    {
+        $connection = $this->createConnection();
+        $resourceConnection = $this->createStub(ResourceConnection::class);
+        $resourceConnection->method('getConnection')->willReturn($connection);
+        $resource = $this->createStub(FulfillmentResource::class);
+        $resource->method('getConnection')->willReturn($connection);
+        $collaborators = [
+            ...$collaborators,
+            $resourceConnection,
+            $resource,
+            $this->createHelper(),
             $this->createStub(LoggerInterface::class),
-            $storeGroupService
-        ))->process($message);
+        ];
+
+        $arguments = [];
+        foreach ((new ReflectionMethod($class, '__construct'))->getParameters() as $parameter) {
+            $type = (string) $parameter->getType();
+            $matches = array_filter($collaborators, fn (object $collaborator): bool => $collaborator instanceof $type);
+            self::assertNotEmpty($matches, "No collaborator for {$type}");
+            $arguments[] = reset($matches);
+        }
+
+        return new $class(...$arguments);
     }
 
     private function createOrderExporter(): OrderExporter
@@ -417,7 +441,7 @@ class ExportDeliveryTest extends TestCase
     private function createApiClient(): ApiClient
     {
         $handler = function (RequestInterface $request): PromiseInterface {
-            self::assertSame(0, $this->transactionLevel, 'A transaction is open during a Fera request.');
+            $this->transactionLevels[] = $this->transactionLevel;
             $this->requests[] = [
                 $request->getMethod() . ' ' . ltrim($request->getUri()->getPath(), '/'),
                 json_decode((string) $request->getBody(), true) ?? [],
@@ -440,6 +464,7 @@ class ExportDeliveryTest extends TestCase
     {
         $manager = $this->createStub(OrderExportManager::class);
         $manager->method('getFeraId')->willReturnCallback(fn (int $id) => $this->orderMappings[$id] ?? null);
+        $manager->method('isExported')->willReturnCallback(fn (int $id) => isset($this->orderMappings[$id]));
         $manager->method('saveSuccessfulExport')->willReturnCallback(function (mixed $order, string $feraId): void {
             $this->orderMappings[self::ORDER_ID] = $feraId;
         });
@@ -497,15 +522,11 @@ class ExportDeliveryTest extends TestCase
             $this->transactionLevel--;
             return $connection;
         });
+        $connection->method('update')->willReturnCallback(function (mixed $table, array $bind): int {
+            $this->fulfillmentExportedAt = $bind['exported_at'];
+            return 1;
+        });
 
         return $connection;
-    }
-
-    private function createResourceConnection(AdapterInterface $connection): ResourceConnection
-    {
-        $resourceConnection = $this->createStub(ResourceConnection::class);
-        $resourceConnection->method('getConnection')->willReturn($connection);
-
-        return $resourceConnection;
     }
 }
