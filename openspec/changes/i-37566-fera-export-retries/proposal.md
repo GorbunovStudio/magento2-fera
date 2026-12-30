@@ -2,7 +2,7 @@
 
 ## Why
 
-Large hourly batches and rolled-back export checkpoints leave completed orders missing from Fera after rate limits or temporary API failures. Export delivery must preserve successful steps so bounded queue retries can finish the work without creating duplicate orders or products.
+Large hourly batches and rolled-back export checkpoints leave completed orders missing from Fera after rate limits or temporary API failures. Export delivery must preserve confirmed successful steps so bounded queue retries do not repeat durably recorded creations; a product create whose response is lost remains an accepted ambiguous outcome.
 
 ## What Changes
 

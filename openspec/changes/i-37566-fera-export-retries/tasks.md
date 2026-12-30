@@ -12,12 +12,12 @@
 - [ ] 2.2 Make `OrderExporter::pushOrder()` reuse the saved mapping before another create and remove the `ExportOrder` handler's already-exported exception; verify a second delivery succeeds with zero additional creates and ordinary empty-line filtering still skips remote export.
 - [ ] 2.3 Change fulfillment to honor its existing exported checkpoint, persist/reuse the created order mapping before fulfillment, and mark fulfillment exported only after remote success; verify create success followed by HTTP 429 leaves the mapping saved and timestamp unset, then a second delivery sends only fulfillment and records success.
 - [ ] 2.4 Preserve invalid-state rejection for pending fulfillment and successful no-ops for completed fulfillment; verify closed/incomplete orders fail without an API call and already-exported fulfillment does not call Fera again.
-- [ ] 2.5 Document package checkpoint/resume behavior and the absence of distributed exactly-once guarantees in README; verify the documented order-create/fulfillment sequence matches the tests.
+- [ ] 2.5 Document package checkpoint/resume behavior and the absence of distributed exactly-once guarantees in README; verify the documented order-create/fulfillment sequence matches the tests and state that a lost product-create response can lead to a duplicate or terminal 422 on retry, with no new guard or product-422 recovery.
 
 ## 3. Order external-ID conflict recovery
 
 - [ ] 3.1 Add narrowly scoped recovery around `OrdersClient::create()` for the documented response reason plus exactly one usable Fera order-ID token, without guessing an ID field; verify synthetic fixtures for IDs in response text and JSON values, both observed prefix cases, repeated identical IDs, and preservation of exact ID case.
-- [ ] 3.2 Keep non-recoverable failures unchanged; verify missing, ambiguous, malformed, and overlong order IDs, customer/product/numeric IDs, unrecognized or additional validation reasons, email conflicts, and non-422 responses do not recover.
+- [ ] 3.2 Keep non-recoverable failures unchanged; verify missing, ambiguous, malformed, and overlong order IDs, customer/product/numeric IDs, unrecognized reasons including email conflicts without the recognized external-ID conflict, and non-422 responses do not recover.
 - [ ] 3.3 Verify the recovered ID flows through the normal order mapping save and fulfillment request with a composed mocked regression, without another create request or queue retry directive.
 - [ ] 3.4 Document the deliberately narrow conflict contract and the unconfirmed real response body; verify constructed fixtures are explicitly synthetic and no response payload or customer data is added to diagnostics.
 

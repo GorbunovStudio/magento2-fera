@@ -72,7 +72,7 @@ Order creation that receives HTTP 422 identifying an external ID already used by
 - **THEN** processing fails without choosing an arbitrary order or sending fulfillment
 
 #### Scenario: Another validation reason supplies an ID
-- **WHEN** Fera returns HTTP 422 for "Email already exists with another customer" or any other validation reason, even with an ID
+- **WHEN** Fera returns HTTP 422 for "Email already exists with another customer" or any other validation reason without the recognized external-ID conflict, even with an ID
 - **THEN** the exporter preserves the failure and does not recover an order from that ID
 
 ### Requirement: Conflict identity extraction is narrow and field-location independent
@@ -88,7 +88,7 @@ For the recognized external-ID conflict only, recovery SHALL accept exactly one 
 - **THEN** processing fails rather than treating those values or truncated substrings as an existing order ID
 
 ### Requirement: Product creation is saved before follow-up requests
-A product export SHALL save its newly created Fera product ID for the product and account's canonical store before making a follow-up status request. Replaying an export with a saved mapping SHALL update that product rather than create it again.
+After a successful create response, a product export SHALL save its returned Fera product ID for the product and account's canonical store before making a follow-up status request. Replaying an export with a saved mapping SHALL update that product rather than create it again.
 
 #### Scenario: Status update fails after product creation
 - **WHEN** product creation succeeds but its follow-up status request fails temporarily
@@ -109,3 +109,7 @@ Failed exports SHALL retain HTTP status, available response data, and the origin
 #### Scenario: Handler wraps a connection failure
 - **WHEN** a Fera request fails with a connection exception
 - **THEN** the caller can identify that transport exception through the preserved causes
+
+#### Scenario: Handler wraps a connection drop after sending
+- **WHEN** a request drops or times out after sending without a response
+- **THEN** the caller can identify the preserved no-response transport exception and absent HTTP status through the causes

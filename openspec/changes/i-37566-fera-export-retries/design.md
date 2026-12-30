@@ -8,7 +8,7 @@ The current cron fetches 100 rows per store without ordering. All four export ha
 
 `OrderExporter::pushOrder()` saves `fera_orders` after `OrdersClient::create()` returns. `ProductExporter` saves its mapping after `ProductsClient::create()` returns, but that client performs both POST creation and a PUT status update first. The second request can therefore fail after the remote product exists but before its ID is durable.
 
-The package already retains HTTP status/body/data in `HttpRequestException`, its original Guzzle request exception as `previous`, and connection exceptions under `FeraApiException`. The consuming application's companion change owns retry classification; no package dependency on its queue module is needed.
+The package already retains HTTP status/body/data in `HttpRequestException`, its original Guzzle request exception as `previous`, and connection exceptions under `FeraApiException`. A dropped request can also appear as `HttpRequestException` with null status and a previous Guzzle `RequestException` without a response. Preserve both forms; the consuming application's companion change owns retry classification, including retries after a mid-request drop/timeout. No package dependency on its queue module is needed.
 
 ## Goals / Non-Goals
 
@@ -40,7 +40,7 @@ This extends the current persistence flow (rungs 2 and 4); it does not introduce
 
 Handle `HttpRequestException` specifically around order creation in `Services/ApiClient/OrdersClient::create()`. Require HTTP 422 and the response's external-ID-already-exists validation reason; never infer this case from the formatted exception message. A narrowly identified usable existing order ID is returned through the same successful create result, so `OrderExporter` uses its ordinary mapping save and fulfillment continues normally.
 
-Recognize the reason only in the documented response `message` or `errors.external_id` problem strings: the message identifies "External ID already exists with another order", or the external-ID problem identifies "already exists with another order". Match that semantic phrase case-insensitively, not arbitrary exception text; reject a response that also reports a different validation problem. Other 422 reasons remain unchanged even when an order ID appears.
+Recognize the reason only in the documented response `message` or `errors.external_id` problem strings: the message identifies "External ID already exists with another order", or the external-ID problem identifies "already exists with another order". Match that semantic phrase case-insensitively, not arbitrary exception text. Additional validation problems do not veto recovery when this conflict is recognized and exactly one usable order ID is present. Without the recognized conflict, a 422 remains a failure even when an order ID appears.
 
 Do not assume an undocumented ID field name. For this one positively identified conflict, collect complete Fera order-ID tokens from the returned response body using the observed case-insensitive `ford_` prefix and an alphanumeric suffix. Preserve the exact returned case. Enforce full token boundaries so malformed or overlong identifiers are not truncated into a valid-looking match; a usable token must fit the existing 64-character mapping column. Deduplicate repeated identical tokens and require exactly one distinct usable order ID; zero, multiple, malformed, or unrepresentable candidates preserve the original exception. Do not accept a customer/product ID, arbitrary numeric ID, or a Magento order number.
 
@@ -62,11 +62,12 @@ This reuses optional input and update methods as designed (rung 2), with a small
 
 ### Preserve typed transport evidence without extending the exception contract
 
-Keep original Guzzle causes intact. They already expose `Retry-After`, so do not add a header container, retry settings, or a queue-specific exception to the package. The companion main-repository classifier can read the original response header even though the response body stream has already been consumed.
+Keep original Guzzle causes intact, including a no-response `RequestException` under a null-status `HttpRequestException` after a dropped request. They already expose `Retry-After` when a response exists, so do not add a header container, retry settings, or a queue-specific exception to the package. The companion main-repository classifier can read the original response header even though the response body stream has already been consumed.
 
 ## Risks / Trade-offs
 
-- **Remote success followed by a lost response or local persistence failure** → There is no distributed transaction. Known order external-ID conflicts recover through the specified 422 path; unknown failures stay visible. Product creation with an unknown outcome is not given speculative 422 recovery.
+- **Remote success followed by a lost response or local persistence failure** → There is no distributed transaction. Mid-request connection drops/timeouts are retried by the companion adapter, like 500/502/503, in all four exports. Known order external-ID conflicts recover through the specified 422 path; HTTP 524 stays terminal.
+- **Product creation succeeds but the connection drops before its ID is returned and saved** → Retrying may create a second Fera product or fail with 422 for the repeated external ID. This rare risk is accepted: no product-create guard or product-422 recovery is added, and a manual rerun would send the same request. Document the limitation in the consuming module README's retry table as well as the package's checkpoint description.
 - **Retry after an order update partly completes customer synchronization** → Existing mapped order/customer updates may be reapplied; do not invent per-request progress storage for idempotent update calls.
 - **A product-status failure leaves a newly created product at its initial remote status** → Its mapping is durable and the retry applies the current full product update.
 - **Repeated missing-product scheduling before order creation succeeds** → Existing product mapping/update behavior makes repeated product messages converge; a separate scheduling deduplication store is not added.
